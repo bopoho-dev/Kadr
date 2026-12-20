@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 const $=id=>document.getElementById(id), db=window.kadrMedia, grid=$('gallery-grid'), modal=$('gallery-modal'), body=$('gallery-modal-body');
-let longPress=null,ignoreTap=null;
+let longPress=null,ignoreTap=null,migrating=false,visibleLimit=180;
 let data=[],kind='all',picked=new Set(),selecting=false,loading=0,importing=false,previewURL=null,lastFolderSync=0;
 const mk=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e;};
 const sized=n=>n>=1e6?(n/1e6).toFixed(1)+' МБ':Math.max(1,Math.round(n/1000))+' КБ';
@@ -14,16 +14,33 @@ function mode(key){
 }
 $('mode-edit').onclick=()=>mode('editor');$('mode-gallery').onclick=()=>mode('gallery');
 window.kadrOpenGalleryForEdit=()=>{selecting=true;picked.clear();mode('gallery');redraw();};
-async function refresh(){
+const stamp=m=>m.mediaDate||m.added||0;
+const dateLabel=(t,k)=>{const now=new Date(),prev=new Date(now);prev.setDate(prev.getDate()-1);const dates=new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',year:'numeric'});return k==='unknown'?'Без даты':(k===db.dateKey(now.getTime())?'Сегодня · ':k===db.dateKey(prev.getTime())?'Вчера · ':'')+dates.format(t);};
+function classified(m){
+ if(m.category==='screen'||m.category==='record')return m.category;
+ return db.category({name:m.name,type:m.kind==='video'?'video/*':'image/*'},m.sourcePath||((m.id||'').startsWith('folder:')?m.id.split(':').slice(2,-2).join(':'):''));
+}
+async function fillMediaDates(items){
+ if(migrating)return;migrating=true;let changed=false;
+ try{
+  for(const m of items){if(m.dateSchema===1)continue;
+   let date=db.nameDate(m.name);
+   try{const file=await db.get(m.id);if(file)date=(await db.mediaDate(file,m.name))||date;}catch{}
+   try{await db.migrateMeta(m.id,{mediaDate:date||m.added||0,dateSchema:1,category:classified(m)});changed=true;}catch{}
+  }
+ }finally{migrating=false;if(changed&&!$('gallery-screen').hidden)refresh(false);}
+}
+async function refresh(migrate=true){
  const n=++loading;
  try{const d=await db.list();if(n!==loading)return;
   const exists=new Set(d.map(x=>x.id));picked=new Set([...picked].filter(id=>exists.has(id)));
-  data=d.sort((a,b)=>b.added-a.added||b.id.localeCompare(a.id));redraw();
+  data=d.map(m=>({...m,category:classified(m),mediaDate:m.mediaDate||db.nameDate(m.name)||0})).sort((a,b)=>stamp(b)-stamp(a)||b.added-a.added||b.id.localeCompare(a.id));redraw();
+  if(migrate&&d.some(m=>m.dateSchema!==1))void fillMediaDates(d);
  }catch(e){note(error(e));}
 }
 const error=e=>e?.name==='QuotaExceededError'?'Недостаточно места. Удали ненужные файлы из галереи или скачай их отдельно.':(e?.message||'Не удалось открыть локальное хранилище.');
 $('gallery-select').onclick=()=>{selecting=!selecting;if(!selecting)picked.clear();redraw();};
-document.querySelector('.gallery-filters').onclick=e=>{const b=e.target.closest('[data-kind]');if(!b)return;kind=b.dataset.kind;redraw();};
+document.querySelector('.gallery-filters').onclick=e=>{const b=e.target.closest('[data-kind]');if(!b)return;kind=b.dataset.kind;visibleLimit=180;redraw();};
 function redraw(){
  for(const b of document.querySelectorAll('[data-kind]'))b.ariaPressed=String(b.dataset.kind===kind);
  $('gallery-select').textContent=selecting?'Отмена':'Выбрать';$('gallery-select').ariaPressed=String(selecting);
@@ -32,17 +49,24 @@ function redraw(){
  const visible=data.filter(m=>kind==='all'||m.kind===kind||m.category===kind);
  $('gallery-empty').hidden=!!visible.length;
  $('gallery-empty').querySelector('p').textContent=data.length?'В этой категории пока нет файлов.':'Добавь фото и видео с устройства или сохрани сюда готовый монтаж.';
- const staged=[...picked];const frag=document.createDocumentFragment();
- for(const m of visible){
+ const kindHelp=kind==='screen'?'Нет скриншотов. Нажми «Добавить» → «Скриншоты с устройства».':kind==='record'?'Нет записей экрана. Нажми «Добавить» → «Записи экрана с устройства».':null;
+ if(kindHelp)$('gallery-empty').querySelector('p').textContent=kindHelp;
+ const staged=new Map([...picked].map((id,i)=>[id,i+1]));const frag=document.createDocumentFragment();
+ let day=null,tiles=null;
+ for(const m of visible.slice(0,visibleLimit)){
+  const key=db.dateKey(stamp(m));
+  if(key!==day){day=key;const group=mk('section',null,'gallery-day');const header=mk('h3',dateLabel(stamp(m),key),'gallery-date');tiles=mk('div',null,'gallery-day-grid');group.append(header,tiles);frag.append(group);}
+
   const b=mk('button',null,'gallery-tile');b.type='button';b.dataset.mediaId=m.id;b.title=m.name;b.setAttribute('aria-label',m.name);
   if(selecting)b.setAttribute('aria-pressed',String(picked.has(m.id)));
   const pic=mk('div',m.kind==='video'?'▶':'▧','gallery-thumb');
   if(m.thumb){const i=new Image();i.loading='lazy';i.alt='';i.src=m.thumb;pic.append(i);}
   if(m.kind==='video')pic.append(mk('span',m.duration?String(Math.floor(m.duration/60)).padStart(2,'0')+':'+String(Math.floor(m.duration%60)).padStart(2,'0'):'Видео','gallery-tag'));
-  if(picked.has(m.id))pic.append(mk('span',String(staged.indexOf(m.id)+1),'gallery-number'));
+  if(picked.has(m.id))pic.append(mk('span',String(staged.get(m.id)),'gallery-number'));
   b.append(pic,mk('strong',m.name));
-  b.onclick=()=>{if(ignoreTap?.id===m.id&&performance.now()<ignoreTap.until){ignoreTap=null;return;}if(selecting){if(picked.has(m.id))picked.delete(m.id);else picked.add(m.id);redraw();}else openPreview(m);};frag.append(b);
+  b.onclick=()=>{if(ignoreTap?.id===m.id&&performance.now()<ignoreTap.until){ignoreTap=null;return;}if(selecting){if(picked.has(m.id))picked.delete(m.id);else picked.add(m.id);redraw();}else openPreview(m);};tiles.append(b);
  }
+ if(visible.length>visibleLimit){const more=mk('button','Показать ещё · '+(visible.length-visibleLimit),'secondary gallery-more');more.type='button';more.onclick=()=>{visibleLimit+=180;redraw();};frag.append(more);}
  grid.append(frag);
 }
 function clearPress(){if(!longPress)return;clearTimeout(longPress.timer);longPress=null;}
@@ -162,30 +186,42 @@ function thumbnail(file,kind){
   p.src=url;
  });
 }
-async function save(file,exported=false,linked=null){
+async function save(file,exported=false,linked=null,forced=''){
  const k=db.kind(file);if(!k)throw Error('Можно добавить фото или видео.');
- const t=await thumbnail(file,k);
- const m={id:linked?.key||crypto.randomUUID(),name:file.name||'Медиа',kind:k,category:db.category(file,linked?.path),size:file.size,added:Date.now(),exported,...t};
+ const [t,mediaDate]=await Promise.all([thumbnail(file,k),db.mediaDate(file)]);
+ const sourcePath=linked?.path||file.webkitRelativePath||'';
+ const m={id:linked?.key||crypto.randomUUID(),name:file.name||'Медиа',kind:k,category:forced||db.category(file,sourcePath),sourcePath,fileStamp:file.lastModified||0,mediaDate:mediaDate||Date.now(),dateSchema:1,size:file.size,added:Date.now(),exported,...t};
  await db.put(m,file);return m;
 }
 window.kadrGallerySave=async(file,exp)=>{try{const m=await save(file,exp);if(!$('gallery-screen').hidden)await refresh();return m;}catch(e){throw new Error(error(e));}};
-async function importMedia(list){
- if(importing)return;const supported=[...list].filter(f=>f.size&&db.kind(f));if(!supported.length){note('В выбранных файлах нет поддерживаемых фото или видео.');return;}
+const fileKey=(name,size,date,path='')=>JSON.stringify([name,size,date,path]);
+async function importMedia(list,forced=''){
+ if(importing)return;const supported=[...list].filter(f=>f.size&&db.kind(f)&&(!forced||db.kind(f)===(forced==='screen'?'photo':'video')));if(!supported.length){note('В выбранных файлах нет поддерживаемых фото или видео.');return;}
  importing=true;$('gallery-import').disabled=true;if($('gallery-folder'))$('gallery-folder').disabled=true;
- navigator.storage?.persist?.().catch(()=>{});let count=0,issues=0;
+ navigator.storage?.persist?.().catch(()=>{});let count=0,issues=0,skipped=0,updated=0;
  try{
+  const existing=new Map((await db.list()).filter(m=>m.fileStamp).map(m=>[fileKey(m.name,m.size,m.fileStamp,m.sourcePath),m]));
   for(let i=0;i<supported.length;i++){
    note('Добавляю '+(i+1)+' из '+supported.length+'…');
-   try{const m=await save(supported[i]);if(selecting)picked.add(m.id);count++;}catch(e){issues++;if(e.name==='QuotaExceededError'){note('Добавлено: '+count+'. '+error(e));await refresh();return;}}
+   try{
+    const f=supported[i],key=fileKey(f.name,f.size,f.lastModified,f.webkitRelativePath),same=existing.get(key);
+    if(same){if(forced&&same.category!==forced){await db.updateMeta({...same,category:forced});updated++;}else skipped++;if(selecting)picked.add(same.id);continue;}
+    const m=await save(f,false,null,forced);existing.set(key,m);if(selecting)picked.add(m.id);count++;
+   }catch(e){issues++;if(e.name==='QuotaExceededError'){note('Добавлено: '+count+'. '+error(e));await refresh();return;}}
   }
-  await refresh();note('Добавлено: '+count+(issues?'. Не удалось: '+issues:'.'));
- }finally{importing=false;$('gallery-import').disabled=false;if($('gallery-folder'))$('gallery-folder').disabled=false;}
+  await refresh();note('Добавлено: '+count+(updated?' · изменена категория: '+updated:'')+(skipped?' · уже в галерее: '+skipped:'')+(issues?' · не удалось: '+issues:'')+'.');
+ }catch(e){note(error(e));}finally{importing=false;$('gallery-import').disabled=false;if($('gallery-folder'))$('gallery-folder').disabled=false;}
 }
 const importMenu=$('gallery-import-menu');
 $('gallery-import').onclick=()=>importMenu.showModal();
 $('gallery-import-cancel').onclick=()=>importMenu.close();
 $('gallery-choose-files').onclick=()=>{importMenu.close();$('gallery-files').click();};
 $('gallery-files').onchange=e=>{const list=[...e.target.files];e.target.value='';importMedia(list);};
+for(const [id,mode] of [['screen','screen'],['record','record']]){
+ const input=$('gallery-'+id+'-files');
+ $('gallery-choose-'+id).onclick=()=>{importMenu.close();input.click();};
+ input.onchange=e=>{const list=[...e.target.files];e.target.value='';importMedia(list,mode);};
+}
 const folder=$('gallery-directory'),chooseFolder=$('gallery-folder');
 let dirDb=null;
 function dirStorage(mode,fn){
@@ -226,12 +262,12 @@ async function refreshFolders(){
  lastFolderSync=Date.now();
  try{await scanFolders(await dirStorage('readonly',s=>s.getAll()));}catch{}
 }
-if(folder&&'webkitdirectory' in folder){chooseFolder.hidden=false;folder.onchange=e=>{const list=[...e.target.files];e.target.value='';importMedia(list);};}
-if(typeof window.showDirectoryPicker==='function'||!chooseFolder.hidden){
- chooseFolder.hidden=false;
+const canFolder=folder&&'webkitdirectory' in folder;
+if(canFolder){folder.onchange=e=>{const list=[...e.target.files];e.target.value='';importMedia(list);};}
+{
  chooseFolder.onclick=async()=>{
   importMenu.close();
-  if(typeof window.showDirectoryPicker!=='function'){folder.click();return;}
+  if(typeof window.showDirectoryPicker!=='function'){if(canFolder)folder.click();else {note('Папки недоступны в этом браузере. Отметь фото и видео в системной медиатеке.');$('gallery-files').click();}return;}
   try{
    const handle=await window.showDirectoryPicker({id:'kadr-media-directory',mode:'read'});
    const all=await dirStorage('readonly',s=>s.getAll()).catch(()=>[]);let found=null;
@@ -241,7 +277,7 @@ if(typeof window.showDirectoryPicker==='function'||!chooseFolder.hidden){
    lastFolderSync=Date.now();await scanFolders([entry],true);
   }catch(e){
    if(e.name==='AbortError')return;
-   if(e.name==='SecurityError'||e.name==='NotAllowedError'){note('Браузер не открыл папку. Выбери доступную папку с фото или нажми «Добавить».');return;}
+   if(e.name==='SecurityError'||e.name==='NotAllowedError'){note('Папка не открылась. Попробуй выбрать папку «DCIM», «Pictures» или воспользуйся пунктом «Выбрать фото и видео».');return;}
    note(error(e));
   }
  };

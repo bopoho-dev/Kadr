@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru" data-kadr-build="offline-v5"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f8f8fc"><title>Кадр — видеоредактор</title><meta name="description" content="Локальный монтаж фото и видео без загрузки файлов на сервер."><link rel="stylesheet" href="style.css?v=10"><script defer src="engine.js?v=9"></script><script defer src="trim.js?v=5"></script><script defer src="transitions.js?v=10"></script><script defer src="editor.js?v=10"></script><link rel="manifest" href="manifest.webmanifest?v=6"><link rel="apple-touch-icon" href="icon-192.png"><script defer src="offline.js?v=10"></script><script defer src="gallery-db.js?v=9"></script><script defer src="photo-edit.js?v=9"></script><script defer src="gallery.js?v=10"></script></head>
+<!doctype html><html lang="ru" data-kadr-build="offline-v6"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f8f8fc"><title>Кадр — видеоредактор</title><meta name="description" content="Локальный монтаж фото и видео без загрузки файлов на сервер."><link rel="stylesheet" href="style.css?v=11"><script defer src="engine.js?v=9"></script><script defer src="trim.js?v=5"></script><script defer src="transitions.js?v=10"></script><script defer src="editor.js?v=10"></script><link rel="manifest" href="manifest.webmanifest?v=6"><link rel="apple-touch-icon" href="icon-192.png"><script defer src="offline.js?v=10"></script><script defer src="gallery-db.js?v=11"></script><script defer src="photo-edit.js?v=9"></script><script defer src="gallery.js?v=11"></script></head>
 <body><main class="app">
 <header class="top"><div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg></span><div><h1>Кадр</h1><small>Видеоредактор</small></div></div><button id="export" class="primary" disabled>Экспорт MP4</button></header>
 <nav class="mode-tabs" aria-label="Разделы приложения"><button id="mode-edit" aria-pressed="true">Редактор</button><button id="mode-gallery" aria-pressed="false">Галерея</button></nav>
@@ -22,6 +22,8 @@
 </section>
 <section id="gallery-screen" class="gallery-screen" aria-label="Галерея" hidden>
  <input id="gallery-files" type="file" accept="image/*,video/*,.jpg,.png,.webp,.heic,.mp4,.mov,.webm" multiple hidden>
+ <input id="gallery-screen-files" type="file" accept="image/*" multiple hidden>
+ <input id="gallery-record-files" type="file" accept="video/*" multiple hidden>
  <input id="gallery-directory" type="file" webkitdirectory multiple hidden>
  <div class="gallery-head"><div><h2>Моя галерея</h2><p>Фото и видео хранятся только в этом браузере.</p></div><div class="track-add"><button id="gallery-import" class="primary">Добавить</button></div></div>
  <div class="gallery-filters" aria-label="Тип файлов"><button data-kind="all" aria-pressed="true">Все</button><button data-kind="photo" aria-pressed="false">Фото</button><button data-kind="video" aria-pressed="false">Видео</button><button data-kind="screen" aria-pressed="false">Скриншоты</button><button data-kind="record" aria-pressed="false">Записи экрана</button><button id="gallery-select" aria-pressed="false">Выбрать</button></div>
@@ -33,8 +35,10 @@
 <dialog id="gallery-import-menu" aria-labelledby="gallery-import-title">
  <h2 id="gallery-import-title">Добавить в галерею</h2>
  <div class="import-choices">
-  <button id="gallery-choose-files" type="button"><strong>Выбрать файлы с устройства</strong><small>Отдельные фото и видео, можно сразу несколько.</small></button>
-  <button id="gallery-folder" type="button" hidden><strong>Загрузить всё из папки</strong><small>Выбери папку один раз. Добавятся все фото и видео из неё.</small></button>
+  <button id="gallery-choose-files" type="button"><strong>Выбрать фото и видео</strong><small>Можно отметить сразу несколько в системной медиатеке.</small></button>
+  <button id="gallery-folder" type="button"><strong>Загрузить все фото и видео</strong><small>Из выбранной папки и её подпапок (например, DCIM).</small></button>
+  <button id="gallery-choose-screen" type="button"><strong>Скриншоты с устройства</strong><small>Выбранные фото попадут в «Скриншоты», даже если имя ничего не подсказывает.</small></button>
+  <button id="gallery-choose-record" type="button"><strong>Записи экрана с устройства</strong><small>Выбранные ролики попадут в «Записи экрана».</small></button>
  </div>
  <p>Браузер видит только то, что ты разрешишь. Фото и видео не отправляются в интернет.</p>
  <button id="gallery-import-cancel" class="secondary">Отмена</button>

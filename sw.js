@@ -1,14 +1,14 @@
 'use strict';
 const BASE=self.registration.scope,ROOT=new URL(BASE).pathname;
-const VERSION='kadr-pages-offline-v2:'+ROOT,PREVIOUS='kadr-pages-offline-older:'+ROOT;
+const VERSION='kadr-pages-offline-v3:'+ROOT,PREVIOUS='kadr-pages-offline-v2:'+ROOT;
 const entries=[
- ['/',60],['style.css?v=10',20],['engine.js?v=9',20],['trim.js?v=5',4],['editor.js?v=10',40],['offline.js?v=10',10],
- ['transitions.js?v=10',6],['fx/snow.mp4',800],['fx/stars.mp4',120],['fx/fireworks.mp4',180],['fx/retro.mp4',1200],['photo-edit.js?v=9',7],['gallery.js?v=10',22],['gallery-db.js?v=9',5],['manifest.webmanifest?v=6',2],['icon-192.png',8],['icon-512.png',25],['vendor/NOTICE.txt',2],
+ ['/',60],['style.css?v=11',20],['engine.js?v=9',20],['trim.js?v=5',4],['editor.js?v=10',40],['offline.js?v=10',10],
+ ['transitions.js?v=10',6],['fx/snow.mp4',800],['fx/stars.mp4',120],['fx/fireworks.mp4',180],['fx/retro.mp4',1200],['photo-edit.js?v=9',7],['gallery.js?v=11',22],['gallery-db.js?v=11',5],['manifest.webmanifest?v=6',2],['icon-192.png',8],['icon-512.png',25],['vendor/NOTICE.txt',2],
  ...['classes.js','const.js','errors.js','index.js','types.js','utils.js','worker.js'].map(x=>['vendor/ffmpeg/'+x,10]),
  ['vendor/core/ffmpeg-core.js',115],['vendor/core/wasm-00.bin',704],['vendor/core/wasm-01.bin',704],['vendor/core/wasm-02.bin',704],['vendor/core/wasm-03.bin',704],['vendor/core/wasm-04.bin',704],['vendor/core/wasm-05.bin',704],['vendor/core/wasm-06.bin',704],['vendor/core/wasm-07.bin',704],['vendor/core/wasm-08.bin',704],['vendor/core/wasm-09.bin',704],['vendor/core/wasm-10.bin',704],['vendor/core/wasm-11.bin',704],['vendor/core/wasm-12.bin',704],['vendor/core/wasm-13.bin',704],['vendor/core/wasm-14.bin',144]
 ];
 const href=x=>new URL(x.replace(/^\//,''),BASE).href;
-const SHELL=href('/'), MARKER=href('/_kadr_offline_cache_ready_v5'),PREV_MARKER=href('/_kadr_offline_cache_ready_v4'), ASSETS=new Set(entries.map(([p])=>href(p))), total=entries.reduce((n,[,k])=>n+k,0);
+const SHELL=href('/'), MARKER=href('/_kadr_offline_cache_ready_v6'),PREV_MARKER=href('/_kadr_offline_cache_ready_v5'), ASSETS=new Set(entries.map(([p])=>href(p))), total=entries.reduce((n,[,k])=>n+k,0);
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
 async function ready(cache){if(!await cache.match(MARKER))return false;return (await Promise.all(entries.map(([p])=>cache.match(href(p))))).every(Boolean);}
@@ -16,7 +16,7 @@ async function validate(r,p){
  if(!r.ok||r.type==='opaque'||(r.url&&new URL(r.url).origin!==new URL(BASE).origin))throw Error('Не удалось загрузить редактор. Открой сайт онлайн и попробуй снова.');
  const mime=r.headers.get('Content-Type')||'';
  if(p==='/'){
-  const txt=await r.clone().text();if(!txt.includes('data-kadr-build="offline-v5"'))throw Error('Открой опубликованный редактор и попробуй снова.');
+  const txt=await r.clone().text();if(!txt.includes('data-kadr-build="offline-v6"'))throw Error('Открой опубликованный редактор и попробуй снова.');
  } else if(mime.includes('text/html'))throw Error('Не удалось скачать один из компонентов редактора.');
  else if(p.endsWith('wasm-00.bin')){
   const reader=r.clone().body.getReader();const {value}=await reader.read();reader.cancel().catch(()=>{});
