@@ -2,7 +2,7 @@
 'use strict';
 const $=id=>document.getElementById(id), db=window.kadrMedia, grid=$('gallery-grid'), modal=$('gallery-modal'), body=$('gallery-modal-body');
 let longPress=null,ignoreTap=null,migrating=false,visibleLimit=180;
-let data=[],kind='all',picked=new Set(),selecting=false,loading=0,importing=false,previewURL=null,lastFolderSync=0;
+let data=[],kind='all',picked=new Set(),selecting=false,loading=0,importing=false,previewURL=null;
 const mk=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e;};
 const sized=n=>n>=1e6?(n/1e6).toFixed(1)+' МБ':Math.max(1,Math.round(n/1000))+' КБ';
 function note(t){$('gallery-note').textContent=t;$('gallery-note').hidden=!t;}
@@ -10,7 +10,7 @@ function mode(key){
  const gallery=key==='gallery';
  $('editor-screen').hidden=gallery;$('gallery-screen').hidden=!gallery;$('export').hidden=gallery;
  $('mode-edit').ariaPressed=String(!gallery);$('mode-gallery').ariaPressed=String(gallery);
- if(gallery){window.dispatchEvent(new Event('kadr:gallery-open'));refresh();if(Date.now()-lastFolderSync>20000)refreshFolders();}
+ if(gallery){window.dispatchEvent(new Event('kadr:gallery-open'));refresh();}
 }
 $('mode-edit').onclick=()=>mode('editor');$('mode-gallery').onclick=()=>mode('gallery');
 window.kadrOpenGalleryForEdit=()=>{selecting=true;picked.clear();mode('gallery');redraw();};
@@ -196,8 +196,8 @@ async function save(file,exported=false,linked=null,forced=''){
 window.kadrGallerySave=async(file,exp)=>{try{const m=await save(file,exp);if(!$('gallery-screen').hidden)await refresh();return m;}catch(e){throw new Error(error(e));}};
 const fileKey=(name,size,date,path='')=>JSON.stringify([name,size,date,path]);
 async function importMedia(list,forced=''){
- if(importing)return;const supported=[...list].filter(f=>f.size&&db.kind(f)&&(!forced||db.kind(f)===(forced==='screen'?'photo':'video')));if(!supported.length){note('В выбранных файлах нет поддерживаемых фото или видео.');return;}
- importing=true;$('gallery-import').disabled=true;if($('gallery-folder'))$('gallery-folder').disabled=true;
+ if(importing){note('Дождись, пока закончат добавляться выбранные файлы.');return;}const supported=[...list].filter(f=>f.size&&db.kind(f)&&(!forced||db.kind(f)===(forced==='screen'?'photo':'video')));if(!supported.length){note('В выбранных файлах нет поддерживаемых фото или видео.');return;}
+ importing=true;
  navigator.storage?.persist?.().catch(()=>{});let count=0,issues=0,skipped=0,updated=0;
  try{
   const existing=new Map((await db.list()).filter(m=>m.fileStamp).map(m=>[fileKey(m.name,m.size,m.fileStamp,m.sourcePath),m]));
@@ -210,16 +210,21 @@ async function importMedia(list,forced=''){
    }catch(e){issues++;if(e.name==='QuotaExceededError'){note('Добавлено: '+count+'. '+error(e));await refresh();return;}}
   }
   await refresh();note('Добавлено: '+count+(updated?' · изменена категория: '+updated:'')+(skipped?' · уже в галерее: '+skipped:'')+(issues?' · не удалось: '+issues:'')+'.');
- }catch(e){note(error(e));}finally{importing=false;$('gallery-import').disabled=false;if($('gallery-folder'))$('gallery-folder').disabled=false;}
+ }catch(e){note(error(e));}finally{importing=false;}
 }
-const importMenu=$('gallery-import-menu');
-$('gallery-import').onclick=()=>importMenu.showModal();
-$('gallery-import-cancel').onclick=()=>importMenu.close();
-$('gallery-choose-files').onclick=()=>{importMenu.close();$('gallery-files').click();};
+const importMenu=$('gallery-import-menu'),importButton=$('gallery-import');
+function setImportMenu(open){
+ importMenu.hidden=!open;
+ importButton.setAttribute('aria-expanded',String(open));
+}
+importButton.onclick=()=>setImportMenu(importMenu.hidden);
+$('gallery-import-cancel').onclick=()=>setImportMenu(false);
+importMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){setImportMenu(false);importButton.focus();}});
+$('gallery-choose-files').onclick=()=>{setImportMenu(false);$('gallery-files').click();};
 $('gallery-files').onchange=e=>{const list=[...e.target.files];e.target.value='';importMedia(list);};
 for(const [id,mode] of [['screen','screen'],['record','record']]){
  const input=$('gallery-'+id+'-files');
- $('gallery-choose-'+id).onclick=()=>{importMenu.close();input.click();};
+ $('gallery-choose-'+id).onclick=()=>{setImportMenu(false);input.click();};
  input.onchange=e=>{const list=[...e.target.files];e.target.value='';importMedia(list,mode);};
 }
 const folder=$('gallery-directory'),chooseFolder=$('gallery-folder');
@@ -239,7 +244,7 @@ async function* mediaFiles(dir,prefix=''){
 }
 async function scanFolders(folders,manual=false){
  if(!folders.length||importing)return;
- importing=true;$('gallery-import').disabled=true;chooseFolder.disabled=true;
+ importing=true;
  let count=0,pending=false;
  try{
   const existing=new Set((await db.list()).map(x=>x.id));
@@ -255,18 +260,13 @@ async function scanFolders(folders,manual=false){
   await refresh();
   if(count||manual||pending)note(count?'Из папок добавлено: '+count+'.':pending?'Разрешение на папку нужно подтвердить снова через «Папка».':'Новых фото и видео в папке нет.');
  }catch(e){if(e.name!=='AbortError')note(error(e));await refresh();}
- finally{importing=false;$('gallery-import').disabled=false;chooseFolder.disabled=false;}
-}
-async function refreshFolders(){
- if(typeof window.showDirectoryPicker!=='function')return;
- lastFolderSync=Date.now();
- try{await scanFolders(await dirStorage('readonly',s=>s.getAll()));}catch{}
+ finally{importing=false;}
 }
 const canFolder=folder&&'webkitdirectory' in folder;
 if(canFolder){folder.onchange=e=>{const list=[...e.target.files];e.target.value='';importMedia(list);};}
 {
  chooseFolder.onclick=async()=>{
-  importMenu.close();
+  setImportMenu(false);
   if(typeof window.showDirectoryPicker!=='function'){if(canFolder)folder.click();else {note('Папки недоступны в этом браузере. Отметь фото и видео в системной медиатеке.');$('gallery-files').click();}return;}
   try{
    const handle=await window.showDirectoryPicker({id:'kadr-media-directory',mode:'read'});
@@ -274,7 +274,7 @@ if(canFolder){folder.onchange=e=>{const list=[...e.target.files];e.target.value=
    for(const rec of all){if(await rec.handle.isSameEntry(handle)){found=rec;break;}}
    const entry={handle,id:found?.id||crypto.randomUUID()};
    await dirStorage('readwrite',s=>s.put(entry)).catch(()=>{});
-   lastFolderSync=Date.now();await scanFolders([entry],true);
+   await scanFolders([entry],true);
   }catch(e){
    if(e.name==='AbortError')return;
    if(e.name==='SecurityError'||e.name==='NotAllowedError'){note('Папка не открылась. Попробуй выбрать папку «DCIM», «Pictures» или воспользуйся пунктом «Выбрать фото и видео».');return;}
